@@ -595,6 +595,43 @@ class ExtraTools:
                 f"之後 找長相({name})、走過去({name})、追蹤({name}) 都會拿最近 {self.LOOK_REFS} 張框好的圖去找（約 1～5 秒）"
                 + ("；只記 1 張比較不準（實驗 89%），再從別的角度記 1～3 張最準（95～97%）" if n == 1 else "；記 2～4 張不同角度最準"))
 
+    TOOL_REPORT_KINDS = {"缺少工具": "缺少工具", "缺工具": "缺少工具", "沒有工具": "缺少工具",
+                         "不理解": "不理解", "看不懂": "不理解", "不懂": "不理解",
+                         "工具有問題": "工具有問題", "有問題": "工具有問題", "壞了": "工具有問題", "工具壞了": "工具有問題"}
+
+    def tool_report(self, 類型="", 內容="", 工具=""):
+        """11/29 使用者「叫他額外製作 缺少工具或者不理解 的地方需要告訴你你再轉達給我 如果缺少工具你就幫她製作
+        如果他覺得工作有問題就幫她修正」：寫進 工具回報.jsonl（附當下畫面），Claude 在旁邊看到就轉給使用者、做工具或修工具，
+        做好用 問Claude 的回答欄（第 0 題＝Claude 主動告訴你）回他。"""
+        kind = self.TOOL_REPORT_KINDS.get(str(類型).strip())
+        what = str(內容).strip()
+        if not kind or not what:
+            return ("回報工具 要給 類型,內容（工具可不寫）。類型只有三種：缺少工具／不理解／工具有問題。"
+                    "例：回報工具(缺少工具,想同時看左右兩邊但沒有工具做得到)、回報工具(工具有問題,修水平說回到水平但畫面還是地板,修水平)")
+        d = os.path.join(self.mdir, "工具回報")
+        os.makedirs(d, exist_ok=True)
+        try:
+            rows = [json.loads(x) for x in open(os.path.join(self.mdir, "工具回報.jsonl"), encoding="utf-8") if x.strip()]
+        except OSError:
+            rows = []
+        rid = max([r.get("id", 0) for r in rows] + [0]) + 1
+        shot = ""
+        try:
+            im = getattr(self, "_test_image", None) or (self.grab() if (self.live or self.image_path) else None)
+            if im is not None:
+                shot = os.path.join(d, f"{rid}_畫面.png")
+                im.convert("RGB").save(shot)
+        except Exception:  # noqa: BLE001
+            shot = ""
+        rec = {"id": rid, "時間": datetime.now().strftime("%m/%d %H:%M:%S"), "類型": kind, "工具": str(工具).strip(),
+               "內容": what, "小任務": ((self.small or {}).get("名稱", "") if hasattr(self, "small") else ""), "畫面": shot, "狀態": "待處理"}
+        with open(os.path.join(self.mdir, "工具回報.jsonl"), "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        todo = {"缺少工具": "Claude 會幫你做這個工具", "不理解": "Claude 會轉給使用者、再把說明回給你",
+                "工具有問題": "Claude 會檢查並修正這個工具"}[kind]
+        return (f"第 {rid} 則回報已送給 Claude（{kind}{'：' + rec['工具'] if rec['工具'] else ''}），Claude 會轉達給使用者；{todo}。"
+                "處理好會出現在面板【Claude 的回答】，不用停下來等，先繼續做別的")
+
     def screenshot_save(self, 名稱="", 為什麼="", 框=""):
         """11/28 使用者「給他一個額外的工具是讓他可以去對於畫面進行截圖紀錄（例如 某個按鍵按下去後會跳出UI這樣它可以截圖那個UI
         或者看他想截圖什麼都可以 他覺得要截圖紀錄的」：叫的當下存整張畫面（給 框 就只存那一塊），寫一行到 截圖紀錄.md。"""
