@@ -4910,6 +4910,8 @@ class Tools(ExtraTools):
     # ---- 點擊兩步（2026-10-15 01:0x 使用者：點選類的頁面，無論要點什麼都必須再檢查一次才能點，包含絕對禁忌的審核）
     TABOO = ("robux", "buy", "purchase", "$", "購買", "解鎖", "升級", "復活", "付費", "職業", "護士", "醫生", "實習")
     pending_click = None
+    CLOSE_RE = r"(^|[\s)\]）])[xX×✕✖](?=$|[\s(\[（])|關閉|關掉|close"
+    MONEY_RE = r"\$\s*[\d][\d\s.,·]*[kKmMbB]?"
 
     def _near_text(self, fx, fy):
         txt = self.see_text()
@@ -4925,6 +4927,13 @@ class Tools(ExtraTools):
             return "座標要 0~1"
         near = self._near_text(fx, fy)
         hit = [w for w in self.TABOO if any(w in n.lower() for n in near)]
+        close_ok = False
+        if hit and any(re.search(self.CLOSE_RE, n) for n in near):     # 只認畫面讀到的 X／關閉，不認他自己填的 字
+            # 11/30 使用者選 1：商店面板右上角 X 旁邊是錢數 HUD「$3.91M」，OCR 黏成「$ 3 · 91M X」→ 26 次拒絕預約。
+            #   目標是 X／關閉 時只扣掉「$數字」這種錢數，購買／Buy／Robux／職業… 照樣擋；仍要兩步確認。
+            rest = [re.sub(self.MONEY_RE, "", n) for n in near]
+            hit = [w for w in self.TABOO if any(w in n.lower() for n in rest)]
+            close_ok = not hit
         if hit:
             self.pending_click = None
             return f"拒絕預約：目標附近的字 {near} 碰到絕對限制（{'、'.join(hit)}）。不點。"
@@ -4941,6 +4950,7 @@ class Tools(ExtraTools):
             self.extra_images = list(getattr(self, "extra_images", None) or []) + [(f"預約要點的位置 ({fx:.2f},{fy:.2f}) 放大圖", im.crop(box))]
         self.pending_click = {"x": fx, "y": fy, "字": str(字 or ""), "附近的字": near, "時間": time.time()}
         return (f"已預約點 ({fx:.2f},{fy:.2f}){'「' + str(字) + '」' if 字 else ''}；附近的字：{near or '無'}。"
+                + ("（目標是 X／關閉，旁邊的 $ 只是錢數，放行預約）" if close_ok else "") +
                 "**還沒點**。下一輪看放大圖，逐條審核絕對限制（不花錢／不換職業／不離開），確定才送 確認點(審核)，不對就 取消點")
 
     def click_confirm(self, 審核=""):
